@@ -1,0 +1,671 @@
+<!DOCTYPE html>
+<html lang="en"><head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>JSON tabs to table</title>
+<meta name="claude:search" content="A JSON to table viewer laid out as side-by-side columns, like a multi-column feed. Each column holds its own pasted JSON, which turns into a table at once, and scrolling one column scrolls all of them so you can compare. Cells are editable, fields can be added, renamed or deleted, and tables copy as CSV or for Excel. Similar to jsontotable.net or a JSON grid viewer.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Literata:opsz,wght@7..72,400;7..72,600&family=JetBrains+Mono&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#0f1217);--ink:light-dark(#10131a,#e6e9f0);--mute:light-dark(#5b6272,#98a0b3);--line:light-dark(#dde1e8,#272c38);--soft:light-dark(#f4f6f9,#161a23);--band:light-dark(#0b4f8a,#0b2d4f);--link:light-dark(#0b4f8a,#86bdf0);--acc:light-dark(#c1121f,#ff5c66);--sel:light-dark(#e5eef8,#1b2b40);--board:light-dark(#e9edf3,#0a0d12)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:var(--board);color:var(--ink);font:15px/1.5 Literata,Georgia,serif;overflow:hidden;display:flex;flex-direction:column;height:100dvh}
+button,input,textarea,select{font:inherit;color:inherit}
+button{cursor:pointer}
+[hidden]{display:none!important}
+:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style></head>
+<body>
+
+<style>
+header{background:var(--band);color:#fff;padding:12px 16px;display:flex;flex-wrap:wrap;gap:10px 18px;align-items:center}
+header h1{font-size:clamp(22px,2.8vw,32px);line-height:1.05;margin:0;font-weight:600;margin-right:auto}
+header h1 small{display:block;font-size:13px;font-weight:400;opacity:.8;margin-top:4px;line-height:1.3}
+.ctl{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+#bAdd{border:0;background:var(--acc);color:#fff;border-radius:10px;min-height:42px;padding:0 16px;font-weight:600}
+#bAdd:disabled{opacity:.5;cursor:not-allowed}
+.seg{display:flex;background:rgba(255,255,255,.14);border-radius:10px;padding:3px}
+.seg button{border:0;background:none;color:#fff;border-radius:8px;min-height:36px;padding:0 10px;font-size:14px}
+.seg button[aria-pressed=true]{background:#fff;color:#0b4f8a;font-weight:600}
+.sw{display:flex;gap:8px;align-items:center;font-size:14px;cursor:pointer;min-height:42px}
+.sw input{width:18px;height:18px;accent-color:var(--acc)}
+.sy{display:grid;gap:2px}
+.sy .sw{min-height:32px}
+.al{display:flex;gap:6px;align-items:center;font-size:13px}
+.al select{font-size:16px;min-height:34px;border-radius:8px;border:0;padding:0 8px;background:#fff;color:#0b4f8a;max-width:180px}
+.al select:disabled{opacity:.5}
+th.ak,td.ak{background:light-dark(#fdecee,#2a1519)}
+.out>table>thead th.ak{background:light-dark(#f9d6da,#3a1a20)}
+.zb{border:2px solid #fff;background:none;color:#fff;border-radius:10px;min-height:42px;padding:0 14px;font-weight:600}
+.zb[aria-pressed=true]{background:#fff;color:#0b4f8a}
+body.zoom .ed,body.zoom [data-a=src],body.zoom header h1 small{display:none!important}
+body.zoom header{padding-block:8px}
+body.zoom #board{gap:8px;padding:8px}
+</style>
+<header>
+  <h1>JSON to table, side by side<small>Each column is its own JSON. Scroll with the mouse over any column and the others follow, so rows line up for comparing. Up to 10 columns. The first column opens with sample orders.</small></h1>
+  <div class="ctl">
+    <div class="seg" role="group" aria-label="Column width" id="width">
+      <button data-w="s">Narrow</button><button data-w="m">Medium</button><button data-w="l">Wide</button>
+    </div>
+    <div class="sy">
+      <label class="sw"><input type="checkbox" id="sync"> Scroll together</label>
+      <label class="al">Align by <select id="alignBy" aria-label="Align columns by field"></select></label>
+    </div>
+    <label class="sw" title="Clip long text to 3 lines so rows stay short"><input type="checkbox" id="clip"> Short text</label>
+    <button id="bZoom" class="zb" aria-pressed="false">Zoom in</button>
+    <button id="bAdd">+ Add column</button>
+  </div>
+</header>
+
+<style>
+#board{flex:1;min-height:0;display:flex;gap:12px;overflow-x:auto;overflow-y:hidden;padding:12px;scroll-snap-type:x proximity;--w:440px}
+.col{flex:0 0 var(--w);display:flex;flex-direction:column;min-height:0;background:var(--bg);border:1px solid var(--line);border-radius:14px;overflow:hidden;scroll-snap-align:start}
+.am{font-size:12px;color:var(--link);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:55%;margin-right:4px}
+.am.miss{color:var(--acc)}
+.ch .nm{flex:0 1 auto;margin-right:0}
+.ch .am{margin-left:auto}
+tr.anc>td{background:light-dark(#fff3c4,#3a3212)!important}
+tr.anc>td:first-child{box-shadow:inset 3px 0 0 var(--acc)}
+body.sync .out>table{margin-bottom:70vh}
+.col.lead{border-color:var(--acc);box-shadow:0 0 0 1px var(--acc)}
+.col.lead .nm::after{content:" · leading";font-weight:400;font-size:12px;color:var(--acc)}
+.ch{display:flex;align-items:center;gap:2px;padding:6px 6px 6px 14px;border-bottom:1px solid var(--line)}
+.nm{font-weight:600;font-size:16px;margin-right:auto;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;cursor:pointer;padding:6px 0}
+.ch input{font-size:16px;border:1px solid var(--line);border-radius:6px;padding:4px 6px;background:var(--bg);margin-right:auto;width:60%}
+.ib{border:0;background:none;width:38px;height:38px;border-radius:8px;color:var(--mute);font-size:16px;flex:none}
+.ib:hover{background:var(--soft);color:var(--ink)}
+.ib[aria-pressed=true]{color:var(--link)}
+.ed textarea{display:block;width:100%;height:150px;min-height:60px;resize:vertical;border:0;border-bottom:1px solid var(--line);padding:10px 14px;font:13px/1.5 'JetBrains Mono',ui-monospace,Menlo,monospace;background:var(--soft);tab-size:2;white-space:pre;outline:0}
+.ed textarea:focus-visible{box-shadow:inset 0 0 0 2px var(--acc)}
+.st{padding:5px 14px;font-size:12px;color:var(--mute);border-bottom:1px solid var(--line)}
+.st.ok{color:var(--link)}.st.bad{color:var(--acc);font-weight:600}
+.tb{display:flex;flex-wrap:wrap;gap:6px;padding:8px 10px;border-bottom:1px solid var(--line)}
+.rs{font-size:16px;min-height:36px;border:1px solid var(--link);border-radius:8px;padding:0 6px;background:var(--sel);color:var(--link);max-width:45%}
+.tb input{flex:1 1 120px;border:1px solid var(--line);border-radius:8px;min-height:36px;padding:0 10px;font-size:16px;background:var(--bg)}
+.btn{border:1px solid var(--line);background:var(--bg);border-radius:8px;min-height:36px;padding:0 10px;font-size:14px;white-space:nowrap}
+.btn:hover{border-color:var(--link)}
+.btn.p{background:var(--acc);border-color:var(--acc);color:#fff;font-weight:600}
+.out{flex:1;overflow:auto;min-height:0}
+table{border-collapse:collapse;font-size:14px}
+th,td{border:1px solid var(--line);padding:6px 10px;text-align:left;vertical-align:top}
+.out>table{min-width:100%;border-top:0}
+.out>table>thead th{position:sticky;top:0;background:var(--soft);z-index:1;white-space:nowrap}
+.hb{border:0;background:none;font-weight:600;padding:0;display:flex;gap:6px;align-items:center;min-height:30px}
+.hb span{color:var(--mute);font-size:11px}
+.ix{color:var(--mute);white-space:nowrap;font-size:12px;width:1%}
+.del{border:0;background:none;color:var(--mute);width:28px;height:28px;border-radius:6px;margin-left:2px}
+.del:hover{color:var(--acc);background:var(--soft)}
+.v{display:inline-block;min-width:3ch;min-height:1.4em;border-radius:4px;padding:0 3px;cursor:text;white-space:pre-wrap;overflow-wrap:anywhere;max-width:34ch}
+.out>table>tbody>tr>td:not(.ix),.out>table>thead th:not(.ix){min-width:10ch}
+body.clip .v.s{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden}
+.v[contenteditable=true]{display:inline-block!important;-webkit-line-clamp:none!important;overflow:visible}
+.v:hover{background:var(--sel)}
+.v[contenteditable=true]{background:var(--sel);outline:2px solid var(--link)}
+.v.n{color:var(--link);font-variant-numeric:tabular-nums}.v.b{color:var(--acc)}.v.nul{color:var(--mute);font-style:italic}.v.miss{min-width:4ch}
+.mute{color:var(--mute)}
+details>summary{cursor:pointer;color:var(--link);font-size:13px;white-space:nowrap}
+table.sub{margin-top:6px;font-size:13px}
+table.sub th{background:var(--soft);font-weight:600}
+table.sub th.k{font-weight:400;color:var(--mute)}
+.addrow{margin:12px}
+.empty{padding:32px 20px}
+.empty h3{font-size:24px;line-height:1.1;margin:0 0 8px;font-weight:600}
+.empty p{color:var(--mute);margin:0}
+.addcol{flex:0 0 180px;border:2px dashed var(--line);background:none;border-radius:14px;color:var(--mute);font-size:16px;font-weight:600;display:grid;place-content:center;gap:4px}
+.addcol:hover{border-color:var(--acc);color:var(--acc)}
+.addcol small{font-weight:400;font-size:13px}
+@media(max-width:600px){#board{--w:88vw!important}.addcol{flex-basis:60vw}}
+</style>
+<div id="board" aria-label="Columns"></div>
+
+<style>
+#menu{position:fixed;z-index:10;background:var(--bg);border:1px solid var(--line);border-radius:10px;box-shadow:0 10px 28px rgba(0,0,0,.2);padding:4px;display:none;min-width:210px}
+#menu button{display:block;width:100%;text-align:left;border:0;background:none;padding:9px 12px;border-radius:6px;min-height:40px;font-size:14px}
+#menu button:hover,#menu button:focus-visible{background:var(--soft)}
+#menu hr{border:0;border-top:1px solid var(--line);margin:4px 0}
+#dlg{position:fixed;inset:0;background:rgba(8,12,20,.5);display:none;place-items:center;z-index:20;padding:16px}
+#dlg.on{display:grid}
+#dlg form{background:var(--bg);border-radius:12px;padding:22px;width:min(400px,100%);display:grid;gap:14px;box-shadow:0 20px 50px rgba(0,0,0,.3)}
+#dlg h3{margin:0;font-size:22px;line-height:1.1}
+#dlg label{display:grid;gap:4px;font-size:14px;font-weight:600}
+#dlg small{font-weight:400;color:var(--mute)}
+#dlg input{font-size:16px;border:1px solid var(--line);border-radius:8px;min-height:42px;padding:0 10px;background:var(--bg)}
+#dlg .row{display:flex;gap:8px;justify-content:flex-end}
+#dErr{color:var(--acc);margin:0;font-size:14px;min-height:1em}
+#toast{position:fixed;left:50%;bottom:20px;transform:translate(-50%,20px);opacity:0;pointer-events:none;background:var(--ink);color:var(--bg);padding:10px 16px;border-radius:10px;font-size:14px;transition:.2s;z-index:30;display:flex;gap:12px;align-items:center}
+#toast.on{opacity:1;transform:translate(-50%,0);pointer-events:auto}
+#toast button{border:0;background:none;color:inherit;font-weight:600;text-decoration:underline;min-height:32px}
+</style>
+<div id="menu" role="menu"></div>
+<div id="dlg" role="dialog" aria-modal="true" aria-labelledby="dlgT">
+  <form id="dlgF">
+    <h3 id="dlgT">Add field</h3>
+    <label>Field name<input id="dName" autocomplete="off"></label>
+    <label id="dDefL">Default value <small>Text, a number, true/false, null, or JSON. Every row gets it.</small><input id="dDef" autocomplete="off"></label>
+    <p id="dErr"></p>
+    <div class="row"><button type="button" class="btn" id="dCancel">Cancel</button><button class="btn p" id="dOk">Add field</button></div>
+  </form>
+</div>
+<div id="toast" role="status"></div>
+
+<script>
+{
+const KEY='json-tabs-table.v1';
+const VAL='\u0000value';
+const MAXP=10;
+const W={s:'340px',m:'440px',l:'600px'};
+const SAMPLE=[
+ {id:1001,customer:{name:'Linh Tran',city:'Hanoi'},items:[{sku:'TEA-01',qty:2,price:4.5},{sku:'CUP-07',qty:1,price:9}],paid:true,note:null},
+ {id:1002,customer:{name:'Minh Pham',city:'Da Nang'},items:[{sku:'TEA-03',qty:5,price:3.2}],paid:false,note:'Gift wrap'},
+ {id:1003,customer:{name:'An Vo',city:'Saigon'},items:[],paid:true,tags:['repeat','vip']}
+];
+const $=i=>document.getElementById(i);
+const board=$('board'),menu=$('menu');
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const uid=()=>Math.random().toString(36).slice(2,10);
+const isObj=v=>v!==null&&typeof v==='object'&&!Array.isArray(v);
+const clone=v=>v===undefined?v:JSON.parse(JSON.stringify(v));
+const RT={};
+let S;
+const rt=id=>RT[id]||(RT[id]={data:undefined,err:null,undo:[],q:'',sort:null,open:new Set(),m:null,vis:[]});
+const T=id=>S.tabs.find(t=>t.id===id);
+const colEl=id=>[...board.querySelectorAll('.col')].find(c=>c.dataset.id===id);
+const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}};
+
+function start(d){
+  let s=d&&Array.isArray(d.tabs)&&d.tabs.length?d:null;
+  if(!s){try{s=JSON.parse(localStorage.getItem(KEY))}catch(e){}}
+  if(!s||!Array.isArray(s.tabs)||!s.tabs.length)s={n:1,tabs:[{id:uid(),name:'Column 1',text:JSON.stringify(SAMPLE,null,2)}]};
+  S=s;S.tabs=S.tabs.slice(0,MAXP);
+  if(!W[S.w])S.w='m';
+  if(typeof S.sync!=='boolean')S.sync=true;
+  S.tabs.forEach(parse);
+  window.claude?.hot?.snapshot?.(()=>S);
+  renderControls();renderBoard();
+}
+
+function parse(t){
+  const r=rt(t.id),s=t.text.trim();
+  if(!s){r.data=undefined;r.err=null;return}
+  try{r.data=JSON.parse(s);r.err=null}catch(e){r.err=e.message}
+}
+
+function renderControls(){
+  board.style.setProperty('--w',W[S.w]);
+  for(const b of $('width').children)b.setAttribute('aria-pressed',b.dataset.w===S.w);
+  $('sync').checked=S.sync;
+  fillAlign();
+  document.body.classList.toggle('zoom',!!S.zoom);
+  document.body.classList.toggle('clip',!!S.clip);$('clip').checked=!!S.clip;
+  $('bZoom').setAttribute('aria-pressed',!!S.zoom);
+  $('bZoom').textContent=S.zoom?'Zoom out':'Zoom in';
+  $('bZoom').title=S.zoom?'Show the JSON boxes again':'Hide the JSON boxes so tables fill the screen';
+  $('bAdd').disabled=S.tabs.length>=MAXP;
+  $('bAdd').textContent=`+ Add column (${S.tabs.length}/${MAXP})`;
+}
+
+function panel(t){
+  return `<section class="col" data-id="${esc(t.id)}" aria-label="${esc(t.name)}">
+  <div class="ch"><b class="nm" title="Double-click to rename">${esc(t.name)}</b><span class="am" aria-live="polite"></span>
+   <button class="ib" data-a="src" aria-pressed="${!t.hide}" aria-label="Show or hide the JSON" title="Show or hide the JSON">{ }</button>
+   <button class="ib" data-a="more" aria-label="More actions" aria-haspopup="menu">⋯</button>
+   ${S.tabs.length>1?`<button class="ib" data-a="close" aria-label="Close ${esc(t.name)}">×</button>`:''}</div>
+  <div class="ed"${t.hide?' hidden':''}><textarea spellcheck="false" placeholder="Paste JSON here…" aria-label="JSON for ${esc(t.name)}"></textarea></div>
+  <div class="st" role="status"></div>
+  <div class="tb"><select class="rs" aria-label="Rows from" title="Which list in the JSON becomes the table rows" hidden></select><input type="search" placeholder="Search rows" value="${esc(rt(t.id).q)}" aria-label="Search rows"><button class="btn" data-a="field">+ Field</button><button class="btn" data-a="undo">Undo</button></div>
+  <div class="out"></div></section>`;
+}
+function renderBoard(){
+  const keep=board.scrollLeft;
+  board.innerHTML=S.tabs.map(panel).join('')+(S.tabs.length<MAXP?`<button class="addcol" id="addcol">+ Add column<small>${S.tabs.length} of ${MAXP}</small></button>`:'');
+  for(const t of S.tabs){colEl(t.id).querySelector('textarea').value=t.text;renderTable(t.id)}
+  board.scrollLeft=keep;
+  renderControls();
+}
+
+function colsOf(arr){
+  const c=[],seen=new Set();let prim=false;
+  for(const r of arr){if(isObj(r)){for(const k of Object.keys(r))if(!seen.has(k)){seen.add(k);c.push(k)}}else prim=true}
+  if(prim)c.unshift(VAL);
+  return c;
+}
+function model(data,rp){
+  const base=rp.length?getAt(data,rp):data;
+  if(Array.isArray(base))return{mode:'array',rows:base.map((v,i)=>({v,p:rp.concat(i),i})),cols:colsOf(base)};
+  if(isObj(base))return{mode:'object',rows:[{v:base,p:rp,i:0}],cols:colsOf([base])};
+  return{mode:'prim'};
+}
+/* lists of objects inside a wrapping object, e.g. {"data":[...]} */
+function findArrays(d){
+  const out=[];
+  const walk=(v,p,dep)=>{
+    if(dep>4)return;
+    if(Array.isArray(v)){if(p.length&&v.length&&v.filter(isObj).length>=v.length/2)out.push({p,n:v.length});return}
+    if(isObj(v))for(const k of Object.keys(v))walk(v[k],p.concat(k),dep+1);
+  };
+  walk(d,[],0);return out;
+}
+function cell(v,p,r){
+  const key=JSON.stringify(p);
+  if(Array.isArray(v)||isObj(v)){
+    const arr=Array.isArray(v),n=arr?v.length:Object.keys(v).length;
+    if(!n)return `<span class="mute">${arr?'[ ]':'{ }'}</span>`;
+    const lab=arr?`[${n} item${n===1?'':'s'}]`:`{${n} field${n===1?'':'s'}}`;
+    return `<details data-k="${esc(key)}"${r.open.has(key)?' open':''}><summary>${lab}</summary>${sub(v,p,r)}</details>`;
+  }
+  const cls=v===undefined?'miss':v===null?'nul':typeof v==='number'?'n':typeof v==='boolean'?'b':'s';
+  return `<span class="v ${cls}" tabindex="0" data-p="${esc(key)}"${cls==='s'&&String(v).length>60?` title="${esc(v)}"`:''}>${v===undefined?'':esc(v===null?'null':v)}</span>`;
+}
+function sub(v,p,r){
+  if(Array.isArray(v)){
+    if(v.every(isObj)){
+      const c=colsOf(v);
+      return `<table class="sub"><thead><tr><th>#</th>${c.map(k=>`<th>${esc(k)}</th>`).join('')}</tr></thead><tbody>${v.map((o,i)=>`<tr><td class="ix">${i}</td>${c.map(k=>`<td>${cell(o[k],p.concat(i,k),r)}</td>`).join('')}</tr>`).join('')}</tbody></table>`;
+    }
+    return `<table class="sub"><tbody>${v.map((x,i)=>`<tr><td class="ix">${i}</td><td>${cell(x,p.concat(i),r)}</td></tr>`).join('')}</tbody></table>`;
+  }
+  return `<table class="sub"><tbody>${Object.keys(v).map(k=>`<tr><th class="k">${esc(k)}</th><td>${cell(v[k],p.concat(k),r)}</td></tr>`).join('')}</tbody></table>`;
+}
+function cmp(a,b){
+  if(a===b)return 0;if(a===undefined)return 1;if(b===undefined)return -1;
+  if(typeof a==='number'&&typeof b==='number')return a-b;
+  const s=x=>typeof x==='object'?JSON.stringify(x):String(x);
+  return s(a).localeCompare(s(b),undefined,{numeric:true});
+}
+const getCol=(x,c)=>c===VAL?(isObj(x.v)?undefined:x.v):(isObj(x.v)?x.v[c]:undefined);
+
+function renderTable(id){
+  const r=rt(id),el=colEl(id);if(!el)return;
+  const st=el.querySelector('.st'),out=el.querySelector('.out'),top=out.scrollTop,rs=el.querySelector('.rs');
+  rs.hidden=true;r.rp=[];
+  if(r.err){st.className='st bad';st.textContent='Invalid JSON: '+r.err+(r.data!==undefined?' (showing last valid version)':'')}
+  if(r.data===undefined){
+    r.m=null;r.vis=[];
+    if(!r.err){st.className='st';st.textContent='Waiting for JSON'}
+    out.innerHTML=`<div class="empty"><h3>Paste JSON above</h3><p>It turns into a table as you type. Nested objects and arrays fold open inside their cell.</p></div>`;
+    return;
+  }
+  let rp=[];const cands=isObj(r.data)?findArrays(r.data):[],t=T(id);
+  if(cands.length){
+    if(Array.isArray(t.root)&&(!t.root.length||Array.isArray(getAt(r.data,t.root))))rp=t.root;
+    else rp=cands.reduce((a,b)=>b.n>a.n?b:a).p;
+    const opts=`<option value="[]">Rows from: whole JSON</option>`+cands.map(c=>`<option value="${esc(JSON.stringify(c.p))}">Rows from: ${esc(c.p.join('.'))} (${c.n})</option>`).join('');
+    if(rs.dataset.h!==opts){rs.innerHTML=opts;rs.dataset.h=opts}
+    rs.value=JSON.stringify(rp);rs.hidden=false;
+  }
+  r.rp=rp;
+  const m=model(r.data,rp);r.m=m;
+  if(m.mode==='prim'){
+    r.vis=[];
+    out.innerHTML=`<div class="empty"><p>This JSON is a single value:</p><p>${cell(r.data,[],r)}</p></div>`;
+    if(!r.err){st.className='st ok';st.textContent='Valid JSON · single value'}
+    return;
+  }
+  let rows=m.rows;const q=r.q.trim().toLowerCase();
+  if(q)rows=rows.filter(x=>JSON.stringify(x.v).toLowerCase().includes(q));
+  if(r.sort&&m.cols.includes(r.sort.c)){const{c,d}=r.sort;rows=[...rows].sort((a,b)=>cmp(getCol(a,c),getCol(b,c))*d)}
+  r.vis=rows;
+  const ap=S.sync?apath():null,ak=c=>ap&&c===ap[0]?' class="ak"':'';
+  const head=`<tr><th class="ix">#</th>${m.cols.map((c,i)=>`<th${ak(c)}><button class="hb" data-c="${i}" aria-haspopup="menu">${esc(c===VAL?'value':c)}<span aria-hidden="true">${r.sort?.c===c?(r.sort.d>0?'▲':'▼'):'▾'}</span></button></th>`).join('')}</tr>`;
+  const body=rows.map(x=>`<tr><td class="ix">${m.mode==='array'?`${x.i}<button class="del" data-i="${x.i}" aria-label="Delete row ${x.i}">×</button>`:''}</td>${m.cols.map(c=>`<td${ak(c)}>${c===VAL?(isObj(x.v)?'':cell(x.v,x.p,r)):(isObj(x.v)?cell(x.v[c],x.p.concat(c),r):'')}</td>`).join('')}</tr>`).join('');
+  out.innerHTML=`<table><thead>${head}</thead><tbody>${body}</tbody></table>${m.mode==='array'?'<button class="btn addrow">+ Add row</button>':''}`;
+  out.scrollTop=top;
+  if(!r.err){st.className='st ok';st.textContent=`Valid JSON · ${rp.length?`rows from “${rp.join('.')}” · `:''}${m.rows.length} row${m.rows.length===1?'':'s'} · ${m.cols.length} field${m.cols.length===1?'':'s'}${q?` · ${rows.length} shown`:''}`}
+  if(S.tabs)fillAlign();
+}
+
+function infer(s){
+  const t=s.trim();
+  if(t==='')return '';
+  if(/^-?(0|[1-9]\d*)(\.\d+)?([eE][+-]?\d+)?$/.test(t))return Number(t);
+  if(t==='true')return true;if(t==='false')return false;if(t==='null')return null;
+  if(/^[\[{"]/.test(t)){try{return JSON.parse(t)}catch(e){}}
+  return s;
+}
+function getAt(d,p){for(const k of p){if(d==null)return undefined;d=d[k]}return d}
+function setAt(d,p,v){if(!p.length)return v;let o=d;for(let i=0;i<p.length-1;i++)o=o[p[i]];o[p[p.length-1]]=v;return d}
+
+function mutate(id,fn){
+  const t=T(id),r=rt(id);
+  r.undo.push(t.text);if(r.undo.length>100)r.undo.shift();
+  fn(r);
+  t.text=JSON.stringify(r.data,null,2);r.err=null;
+  colEl(id).querySelector('textarea').value=t.text;save();renderTable(id);
+}
+function undo(id){
+  const t=T(id),r=rt(id);
+  if(!r.undo.length){toast('Nothing to undo in this column');return}
+  t.text=r.undo.pop();colEl(id).querySelector('textarea').value=t.text;parse(t);save();renderTable(id);
+}
+const rowsOf=r=>getAt(r.data,r.rp);
+const remap=(r,fix)=>{const b=rowsOf(r);r.data=setAt(r.data,r.rp,r.m.mode==='array'?b.map(fix):fix(b))};
+function insertCol(id,name,at,def){
+  const r=rt(id),m=r.m;
+  if(m.mode==='array'&&!rowsOf(r).length){mutate(id,r=>{r.data=setAt(r.data,r.rp,[{[name]:clone(def)}])});return}
+  const cols=m.cols.filter(c=>c!==VAL);
+  cols.splice(m.cols.slice(0,at).filter(c=>c!==VAL).length,0,name);
+  const fix=o=>{
+    if(!isObj(o))o={value:o};
+    const out={};
+    for(const c of cols){if(c===name)out[c]=clone(def);else if(c in o)out[c]=o[c]}
+    for(const k in o)if(!(k in out))out[k]=o[k];
+    return out;
+  };
+  mutate(id,r=>remap(r,fix));
+  toast(`Added field “${name}”`);
+}
+function renameCol(id,old,nw){
+  const r=rt(id);
+  mutate(id,r=>remap(r,o=>{if(!isObj(o))return o;const out={};for(const k in o)out[k===old?nw:k]=o[k];return out}));
+  if(r.sort?.c===old){r.sort.c=nw;renderTable(id)}
+}
+function deleteCol(id,c){
+  mutate(id,r=>remap(r,o=>{if(!isObj(o))return o;const out={...o};delete out[c];return out}));
+  toast(`Deleted field “${c}”`,()=>undo(id));
+}
+function addRow(id){
+  mutate(id,r=>{
+    const cols=r.m.cols.filter(c=>c!==VAL);
+    const arr=rowsOf(r),objs=!arr.length||arr.some(isObj);
+    arr.push(objs?Object.fromEntries(cols.map(c=>[c,''])):'');
+  });
+  const o=colEl(id).querySelector('.out');o.scrollTop=o.scrollHeight;
+}
+function delRow(id,i){mutate(id,r=>{rowsOf(r).splice(i,1)});toast(`Deleted row ${i}`,()=>undo(id))}
+
+/* columns (panels) */
+function addPanel(){
+  if(S.tabs.length>=MAXP){toast(`You can have at most ${MAXP} columns`);return}
+  S.n=(S.n||S.tabs.length)+1;
+  const t={id:uid(),name:'Column '+S.n,text:''};
+  S.tabs.push(t);save();renderBoard();
+  const el=colEl(t.id);el.scrollIntoView({inline:'end',block:'nearest'});el.querySelector('textarea').focus();
+}
+function closePanel(id){
+  const i=S.tabs.findIndex(t=>t.id===id),[t]=S.tabs.splice(i,1);
+  save();renderBoard();
+  toast(`Closed “${t.name}”`,()=>{if(S.tabs.length>=MAXP)return toast(`Already ${MAXP} columns`);S.tabs.splice(i,0,t);save();renderBoard()});
+}
+
+/* copy */
+const flat=v=>v===undefined?'':v===null?'null':typeof v==='object'?JSON.stringify(v):String(v);
+function grid(id){
+  const r=rt(id);if(!r.m||r.m.mode==='prim')return null;
+  const cols=r.m.cols;
+  return [cols.map(c=>c===VAL?'value':c),...r.vis.map(x=>cols.map(c=>flat(getCol(x,c))))];
+}
+function copy(text,label){navigator.clipboard.writeText(text).then(()=>toast(label+' copied')).catch(()=>toast('The browser blocked copying'))}
+function moreAction(id,a){
+  const t=T(id),r=rt(id);
+  if(a==='sample')mutate(id,r=>{r.data=clone(SAMPLE)});
+  else if(a==='format'){parse(t);if(r.err)return toast('Fix the JSON error first');if(r.data!==undefined)mutate(id,()=>{})}
+  else if(a==='json'){if(!t.text.trim())return toast('This column is empty');copy(t.text,'JSON')}
+  else if(a==='csv'||a==='tsv'){
+    const g=grid(id);if(!g)return toast('No table to copy');
+    copy(a==='csv'?g.map(r=>r.map(v=>/[",\n\r]/.test(v)?'"'+v.replace(/"/g,'""')+'"':v).join(',')).join('\n'):g.map(r=>r.map(v=>v.replace(/[\t\r\n]+/g,' ')).join('\t')).join('\n'),a==='csv'?'CSV':'Table for Excel');
+  }
+  else if(a==='clear'){if(!t.text)return;r.undo.push(t.text);t.text='';colEl(id).querySelector('textarea').value='';parse(t);save();renderTable(id);toast('Cleared this column',()=>undo(id))}
+}
+
+/* menu */
+let menuFn=null;
+function openMenu(btn,items,fn){
+  menu.innerHTML=items.map(([a,l])=>a==='-'?'<hr>':`<button data-a="${a}" role="menuitem">${l}</button>`).join('');
+  menuFn=fn;menu.style.display='block';
+  const b=btn.getBoundingClientRect();
+  menu.style.left=Math.max(8,Math.min(b.left,innerWidth-menu.offsetWidth-8))+'px';
+  menu.style.top=Math.max(8,Math.min(b.bottom+4,innerHeight-menu.offsetHeight-8))+'px';
+  menu.querySelector('button').focus();
+}
+const closeMenu=()=>{menu.style.display='none';menuFn=null};
+menu.addEventListener('click',e=>{const a=e.target.closest('button')?.dataset.a,fn=menuFn;if(!a||!fn)return;closeMenu();fn(a)});
+document.addEventListener('pointerdown',e=>{if(menu.style.display==='block'&&!menu.contains(e.target)&&!e.target.closest('.hb,[data-a=more]'))closeMenu()});
+function headMenu(id,btn,idx){
+  const r=rt(id),c=r.m.cols[idx];
+  const items=[['asc','Sort A → Z'],['desc','Sort Z → A']];
+  if(r.sort)items.push(['clear','Clear sort']);
+  items.push(['-'],['left','Insert field left'],['right','Insert field right']);
+  if(c!==VAL)items.push(['-'],['rename','Rename field'],['delete','Delete field']);
+  openMenu(btn,items,a=>{
+    if(a==='asc'||a==='desc'){r.sort={c,d:a==='asc'?1:-1};renderTable(id)}
+    else if(a==='clear'){r.sort=null;renderTable(id)}
+    else if(a==='left')openDlg(id,'add',idx);
+    else if(a==='right')openDlg(id,'add',idx+1);
+    else if(a==='rename')openDlg(id,'rename',idx);
+    else if(a==='delete')deleteCol(id,c);
+  });
+}
+
+/* dialog */
+let dlg=null;
+function openDlg(id,mode,idx){
+  const r=rt(id);
+  if(!r.m||r.m.mode==='prim'){toast('Paste a JSON array or object first');return}
+  dlg={id,mode,idx};
+  const ren=mode==='rename';
+  $('dlgT').textContent=ren?'Rename field':'Add field';
+  $('dOk').textContent=ren?'Rename':'Add field';
+  $('dDefL').style.display=ren?'none':'';
+  $('dName').value=ren?r.m.cols[idx]:'';$('dDef').value='';$('dErr').textContent='';
+  $('dlg').classList.add('on');$('dName').focus();$('dName').select();
+}
+const closeDlg=()=>{$('dlg').classList.remove('on');dlg=null};
+$('dCancel').addEventListener('click',closeDlg);
+$('dlg').addEventListener('pointerdown',e=>{if(e.target.id==='dlg')closeDlg()});
+$('dlgF').addEventListener('submit',e=>{
+  e.preventDefault();if(!dlg)return;
+  const d=dlg,r=rt(d.id),name=$('dName').value.trim(),cols=r.m.cols;
+  if(!name){$('dErr').textContent='Give the field a name.';return}
+  const old=d.mode==='rename'?cols[d.idx]:null;
+  if(name!==old&&cols.includes(name)){$('dErr').textContent=`There is already a field called “${name}”.`;return}
+  closeDlg();
+  if(d.mode==='rename'){if(name!==old)renameCol(d.id,old,name)}
+  else insertCol(d.id,name,d.idx,infer($('dDef').value));
+});
+
+/* cell editing */
+function startEdit(v){
+  v.dataset.orig=v.textContent;v.contentEditable='true';v.focus();
+  const s=getSelection(),rg=document.createRange();rg.selectNodeContents(v);s.removeAllRanges();s.addRange(rg);
+  v.addEventListener('blur',()=>commit(v),{once:true});
+}
+function commit(v){
+  v.contentEditable='false';
+  if(v.dataset.cancel){delete v.dataset.cancel;v.textContent=v.dataset.orig;return}
+  const txt=v.textContent;if(txt===v.dataset.orig)return;
+  const id=v.closest('.col').dataset.id,p=JSON.parse(v.dataset.p),r=rt(id),old=getAt(r.data,p);
+  if(old===undefined&&txt==='')return;
+  const nv=typeof old==='string'?txt:infer(txt);
+  mutate(id,r=>{r.data=setAt(r.data,p,nv)});
+}
+
+/* board events */
+board.addEventListener('click',e=>{
+  if(e.target.closest('#addcol'))return addPanel();
+  const el=e.target.closest('.col');if(!el)return;
+  const id=el.dataset.id,t=T(id);
+  const v=e.target.closest('.v');if(v){if(v.contentEditable!=='true')startEdit(v);return}
+  const h=e.target.closest('.hb');if(h)return headMenu(id,h,+h.dataset.c);
+  const d=e.target.closest('.del');if(d)return delRow(id,+d.dataset.i);
+  if(e.target.closest('.addrow'))return addRow(id);
+  const a=e.target.closest('[data-a]')?.dataset.a;
+  if(a==='src'){t.hide=!t.hide;el.querySelector('.ed').hidden=t.hide;e.target.closest('button').setAttribute('aria-pressed',!t.hide);save()}
+  else if(a==='more')openMenu(e.target.closest('button'),[['sample','Load sample'],['format','Format JSON'],['-'],['json','Copy JSON'],['csv','Copy CSV'],['tsv','Copy for Excel'],['-'],['clear','Clear column']],x=>moreAction(id,x));
+  else if(a==='close')closePanel(id);
+  else if(a==='field'){const r=rt(id);openDlg(id,'add',r.m?r.m.cols.length:0)}
+  else if(a==='undo')undo(id);
+});
+board.addEventListener('change',e=>{
+  if(!e.target.classList.contains('rs'))return;
+  const id=e.target.closest('.col').dataset.id;
+  T(id).root=JSON.parse(e.target.value);rt(id).sort=null;save();renderTable(id);
+});
+const deb={};
+board.addEventListener('input',e=>{
+  const el=e.target.closest('.col');if(!el)return;
+  const id=el.dataset.id,t=T(id);
+  if(e.target.tagName==='TEXTAREA'){
+    t.text=e.target.value;
+    clearTimeout(deb[id]);deb[id]=setTimeout(()=>{parse(t);save();renderTable(id)},120);
+  }else if(e.target.type==='search'){rt(id).q=e.target.value;renderTable(id)}
+});
+board.addEventListener('keydown',e=>{
+  const v=e.target.closest('.v');if(!v)return;
+  if(v.contentEditable!=='true'){if(e.key==='Enter'){e.preventDefault();startEdit(v)}return}
+  if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();v.blur()}
+  else if(e.key==='Escape'){v.dataset.cancel=1;v.blur()}
+});
+board.addEventListener('toggle',e=>{
+  const d=e.target;if(!d.dataset||!d.dataset.k)return;
+  const o=rt(d.closest('.col').dataset.id).open;d.open?o.add(d.dataset.k):o.delete(d.dataset.k);
+},true);
+board.addEventListener('dblclick',e=>{
+  const b=e.target.closest('.nm');if(!b)return;
+  const t=T(b.closest('.col').dataset.id);
+  const inp=document.createElement('input');inp.value=t.name;inp.setAttribute('aria-label','Column name');
+  b.replaceWith(inp);inp.focus();inp.select();
+  let done=false;
+  const fin=ok=>{if(done)return;done=true;if(ok&&inp.value.trim())t.name=inp.value.trim().slice(0,40);save();renderBoard()};
+  inp.addEventListener('keydown',k=>{if(k.key==='Enter')fin(true);if(k.key==='Escape')fin(false)});
+  inp.addEventListener('blur',()=>fin(true));
+});
+
+/* scroll together, optionally aligned by a field's value (nested fields too) */
+const apath=()=>{if(!S.align)return null;try{const p=JSON.parse(S.align);return Array.isArray(p)?p:[String(p)]}catch(e){return [S.align]}};
+const getF=(x,p)=>{let v=x.v;if(!isObj(v))return undefined;for(const k of p){if(v==null||typeof v!=='object')return undefined;v=v[k]}return v};
+const norm=v=>flat(v).trim();
+function fillAlign(){
+  const sel=$('alignBy');if(!sel)return;
+  if(S.align&&S.align[0]!=='[')S.align=JSON.stringify([S.align]);
+  const paths=[],seen=new Set();
+  const add=p=>{const k=JSON.stringify(p);if(!seen.has(k)){seen.add(k);paths.push(p)}};
+  for(const t of S.tabs){
+    const m=rt(t.id).m;if(!m||m.mode==='prim')continue;
+    for(const c of m.cols)if(c!==VAL)add([c]);
+    for(const x of m.rows.slice(0,50))if(isObj(x.v))for(const c of Object.keys(x.v))if(isObj(x.v[c]))for(const k of Object.keys(x.v[c]))if(!isObj(x.v[c][k])&&!Array.isArray(x.v[c][k]))add([c,k]);
+  }
+  paths.sort((a,b)=>a[0]===b[0]?a.length-b.length:0);
+  const cur=apath();if(cur)add(cur);
+  const html=`<option value="">Row number (#)</option>`+paths.map(p=>`<option value="${esc(JSON.stringify(p))}">${esc(p.join('.'))}</option>`).join('');
+  if(sel.dataset.h!==html){sel.innerHTML=html;sel.dataset.h=html}
+  sel.value=S.align||'';
+  sel.disabled=!S.sync;
+  document.body.classList.toggle('sync',!!S.sync);
+}
+function rowAt(o,y){
+  const tb=o.querySelector(':scope>table>tbody');if(!tb||!tb.rows.length)return null;
+  const or=o.getBoundingClientRect(),head=o.querySelector(':scope>table>thead')?.offsetHeight||0;
+  const top=or.top+head;
+  if(y==null||y<top||y>or.bottom)y=top+1;
+  let first=null;
+  for(const tr of tb.rows){const r=tr.getBoundingClientRect();if(r.bottom<=top+1)continue;first=first||tr;if(r.top<=y&&r.bottom>y)return{tr,y}}
+  return{tr:first||tb.rows[tb.rows.length-1],y};
+}
+function indexOf(r,key,gv){
+  if(r.ix&&r.ix.key===key&&r.ix.vis===r.vis)return r.ix.map;
+  const map=new Map();r.vis.forEach((y,j)=>{const v=gv(y);if(v===undefined)return;const k=norm(v);if(!map.has(k))map.set(k,j)});
+  r.ix={key,vis:r.vis,map};return map;
+}
+function mark(col,tr,txt,ok){
+  col.querySelectorAll('tr.anc').forEach(x=>x.classList.remove('anc'));
+  if(tr)tr.classList.add('anc');
+  const am=col.querySelector('.am');if(am){am.textContent=txt;am.className='am'+(ok?'':' miss')}
+}
+/* like a diff viewer: the leader's row under the mouse (or the next row below it that
+   the other column also has) is brought to the same height in every follower */
+let lastY=null;
+function alignFrom(o){
+  const p=apath(),key=S.align||'#',col=o.closest('.col'),r=rt(col.dataset.id);
+  const gv=p?(x=>getF(x,p)):(x=>x.i),label=p?p.join('.'):'row #';
+  const at=rowAt(o,lastY);
+  if(!at){mark(col,null,'',true);return}
+  const tr=at.tr,tb=tr.parentElement,ot=o.getBoundingClientRect().top,start=tr.sectionRowIndex;
+  const trTop=tr.getBoundingClientRect().top;
+  const lv=r.vis[start]?gv(r.vis[start]):undefined;
+  mark(col,tr,lv===undefined?`no ${label} in this row`:`anchor ${label} = ${norm(lv)}`,lv!==undefined);
+  for(const other of board.querySelectorAll('.out')){
+    if(other===o)continue;
+    const c2=other.closest('.col'),r2=rt(c2.dataset.id),tb2=other.querySelector(':scope>table>tbody');
+    if(!tb2){mark(c2,null,'',true);continue}
+    const map=indexOf(r2,key,gv);let hit=false;
+    for(let k=start,end=Math.min(r.vis.length,start+400);k<end;k++){
+      const v=gv(r.vis[k]);if(v===undefined)continue;
+      const j=map.get(norm(v));
+      if(j===undefined||!tb2.rows[j])continue;
+      /* snap: the matched row's top edge goes exactly where the leader's row top is */
+      const ref=k===start?trTop:tb.rows[k].getBoundingClientRect().top;
+      other.scrollTop+=tb2.rows[j].getBoundingClientRect().top-ref;
+      mark(c2,tb2.rows[j],k===start?`${label} = ${norm(v)} ✓`:`${label} = ${norm(lv)} missing · showing ${norm(v)}`,k===start);
+      hit=true;break;
+    }
+    if(!hit)mark(c2,null,map.size?`${label} = ${norm(lv)} not found`:`no field ${label} here`,false);
+  }
+}
+function follow(o){alignFrom(o)}
+/* the column under the mouse (or last touched / focused) leads; the rest only follow */
+let leader=null;
+function setLeader(o){
+  if(!o||o===leader)return;
+  leader?.closest('.col')?.classList.remove('lead');
+  leader=o;if(S.sync)o.closest('.col').classList.add('lead');
+}
+const pick=e=>{const c=e.target.closest&&e.target.closest('.col');if(c)setLeader(c.querySelector('.out'))};
+board.addEventListener('pointerover',pick);
+board.addEventListener('pointerdown',pick);
+board.addEventListener('focusin',pick);
+let lastRow=null;
+board.addEventListener('pointermove',e=>{
+  const o=e.target.closest&&e.target.closest('.out');if(!o||o!==leader)return;
+  lastY=e.clientY;
+  const tr=e.target.closest('tbody>tr');
+  const row=tr&&tr.parentElement.parentElement.parentElement===o?tr:e.target.closest('.out>table>tbody>tr');
+  if(S.sync&&row&&row!==lastRow){lastRow=row;follow(leader)}   /* snap at once when the hovered row changes */
+});
+board.addEventListener('scroll',e=>{
+  const o=e.target;
+  if(!S.sync||!o.classList||!o.classList.contains('out'))return;
+  if(!leader||!leader.isConnected)setLeader(o);
+  if(o!==leader)return;
+  follow(o);
+},true);
+$('alignBy').addEventListener('change',e=>{
+  S.align=e.target.value;save();
+  S.tabs.forEach(t=>renderTable(t.id));
+  if(!leader||!leader.isConnected)setLeader(board.querySelector('.out'));
+  if(leader)follow(leader);
+});
+board.addEventListener('wheel',e=>{
+  if(e.target===board&&!e.shiftKey&&Math.abs(e.deltaY)>Math.abs(e.deltaX)){board.scrollLeft+=e.deltaY;e.preventDefault()}
+},{passive:false});
+
+/* header controls */
+$('bAdd').addEventListener('click',addPanel);
+$('width').addEventListener('click',e=>{const w=e.target.closest('button')?.dataset.w;if(w){S.w=w;save();renderControls()}});
+$('sync').addEventListener('change',e=>{
+  S.sync=e.target.checked;save();fillAlign();S.tabs.forEach(t=>renderTable(t.id));
+  leader?.closest('.col')?.classList.toggle('lead',S.sync);
+  if(S.sync&&leader?.isConnected)follow(leader);
+});
+$('clip').addEventListener('change',e=>{S.clip=e.target.checked;save();renderControls();if(leader?.isConnected&&S.sync)follow(leader)});
+$('bZoom').addEventListener('click',()=>{S.zoom=!S.zoom;save();renderControls()});
+
+/* toast + keys */
+let tt;
+function toast(msg,act){
+  const el=$('toast');
+  el.innerHTML=`<span>${esc(msg)}</span>${act?'<button id="tAct">Undo</button>':''}`;
+  el.classList.add('on');
+  if(act)$('tAct').onclick=()=>{el.classList.remove('on');act()};
+  clearTimeout(tt);tt=setTimeout(()=>el.classList.remove('on'),act?6000:2200);
+}
+document.addEventListener('keydown',e=>{if(e.key==='Escape'){closeMenu();if(dlg)closeDlg()}});
+
+const h=window.claude?.hot;
+h?.ready?h.ready(start):start(h?.data??{});
+}
+</script>
+</body></html>

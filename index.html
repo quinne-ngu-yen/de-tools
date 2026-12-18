@@ -57,6 +57,9 @@ body.zoom #board{gap:8px;padding:8px}
 <header>
   <h1><span class="logo" aria-hidden="true">{ }</span><span>JSON to table, side by side<small>Each column is its own JSON. Scroll with the mouse over any column and the others follow, so rows line up for comparing. Up to 10 columns. The first column opens with sample orders.</small></span></h1>
   <div class="ctl">
+    <div class="seg" role="group" aria-label="Theme" id="theme">
+      <button data-t="auto" title="Follow system setting">Auto</button><button data-t="light">☀ Light</button><button data-t="dark">☾ Dark</button>
+    </div>
     <div class="seg" role="group" aria-label="Column width" id="width">
       <button data-w="s">Narrow</button><button data-w="m">Medium</button><button data-w="l">Wide</button>
     </div>
@@ -217,11 +220,19 @@ function parse(t){
   try{r.data=JSON.parse(s);r.err=null}catch(e){r.err=e.message}
 }
 
+const hostTheme=document.documentElement.dataset.theme;
+function applyTheme(){
+  const t=S.theme==='light'||S.theme==='dark'?S.theme:'auto',root=document.documentElement;
+  if(t==='auto'){if(hostTheme)root.dataset.theme=hostTheme;else delete root.dataset.theme}
+  else root.dataset.theme=t;
+  for(const b of $('theme').children)b.setAttribute('aria-pressed',b.dataset.t===t);
+}
 function renderControls(){
   board.style.setProperty('--w',W[S.w]);
   for(const b of $('width').children)b.setAttribute('aria-pressed',b.dataset.w===S.w);
   $('sync').checked=S.sync;
   fillAlign();
+  applyTheme();
   document.body.classList.toggle('zoom',!!S.zoom);
   document.body.classList.toggle('clip',!!S.clip);$('clip').checked=!!S.clip;
   $('bZoom').setAttribute('aria-pressed',!!S.zoom);
@@ -667,6 +678,7 @@ board.addEventListener('wheel',e=>{
 
 /* header controls */
 $('bAdd').addEventListener('click',addPanel);
+$('theme').addEventListener('click',e=>{const t=e.target.closest('button')?.dataset.t;if(t){S.theme=t;save();applyTheme()}});
 $('width').addEventListener('click',e=>{const w=e.target.closest('button')?.dataset.w;if(w){S.w=w;save();renderControls()}});
 $('sync').addEventListener('change',e=>{
   S.sync=e.target.checked;save();fillAlign();S.tabs.forEach(t=>renderTable(t.id));
